@@ -1,0 +1,4 @@
+ffmpeg
+libsm6
+libxext6
+```    Your `file_processor.py` explicitly uses `ffmpeg`, so this is a critical step.

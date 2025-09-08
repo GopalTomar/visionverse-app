@@ -1,0 +1,13 @@
+# Virtual environment
+venv/
+
+# Python cache
+__pycache__/
+
+# Database file
+research_index.db
+
+# User-uploaded content (optional, but good practice)
+documents/*
+videos/*
+output/*

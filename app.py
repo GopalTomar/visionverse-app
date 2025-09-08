@@ -9,6 +9,20 @@ from PIL import Image, ImageDraw
 import time
 import traceback
 
+# --- Create necessary directories for the app to function ---
+os.makedirs("documents", exist_ok=True)
+os.makedirs("videos", exist_ok=True)
+os.makedirs("output", exist_ok=True)
+
+# --- Configuration ---
+st.set_page_config(
+    page_title="VisionVerse - Intelligent Document & Lecture Search",
+    page_icon="🔮",
+    layout="wide",
+    initial_sidebar_state="expanded"
+)
+
+
 # --- Configuration ---
 st.set_page_config(
     page_title="🔍 VisionVerse - Intelligent Document & Lecture Search",

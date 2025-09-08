@@ -1,33 +1,41 @@
-
-
+import streamlit as st ### Step 1: Import Streamlit
 import fitz  # PyMuPDF
 import easyocr
-from PIL import Image
-import io
 import os
 import json
-import numpy # Import numpy to check for its types
 from moviepy.editor import VideoFileClip
 import whisper_timestamped as whisper
 import tempfile
 
 # ==============================================================================
-# --- DEFINITIVE FIX FOR FFMPEG PATH ON WINDOWS ---
-# This block explicitly adds the directory containing ffmpeg.exe to the script's
-# runtime PATH. This is the most reliable way to ensure whisper can find it.
-#
-# IMPORTANT: Make sure this path ('C:/FFmpeg/bin') is correct for your system.
-# It should be the folder where you placed the unzipped FFmpeg files.
-# ==============================================================================
-ffmpeg_path = "C:/FFmpeg/bin"
-if ffmpeg_path not in os.environ['PATH']:
-    os.environ['PATH'] += os.pathsep + ffmpeg_path
+# --- Cached Model Loading Functions ---
+# These functions will run only once, and their results will be stored in memory.
+# This prevents the app from crashing on startup by loading models on demand.
 # ==============================================================================
 
-# Initialize the OCR reader for images
-reader = easyocr.Reader(['en'])
+### Step 2: Create a cached function for the EasyOCR model
+@st.cache_resource
+def load_easyocr_model():
+    """Loads the EasyOCR reader model into memory."""
+    print("Loading EasyOCR model for the first time...")
+    reader = easyocr.Reader(['en'])
+    print("EasyOCR model loaded successfully.")
+    return reader
 
-def extract_text_from_image(image_bytes):
+### Step 3: Create a cached function for the Whisper model
+@st.cache_resource
+def load_whisper_model():
+    """Loads the Whisper model into memory."""
+    print("Loading Whisper model for the first time...")
+    model = whisper.load_model("base", device="cpu")
+    print("Whisper model loaded successfully.")
+    return model
+
+# ==============================================================================
+# --- PDF Processing ---
+# ==============================================================================
+
+def extract_text_from_image(image_bytes, reader):
     """
     Performs OCR on an image to extract text along with its bounding box.
     """
@@ -43,6 +51,9 @@ def process_pdf(pdf_path, output_dir_base="output/extracted_images"):
     Extracts images from a PDF, performs OCR to get text and bounding boxes,
     and returns a list of dictionaries with the extracted data.
     """
+    ### Step 4: Load the OCR model using the cached function inside the processor
+    reader = load_easyocr_model()
+
     pdf_filename = os.path.basename(pdf_path)
     pdf_name_without_ext = os.path.splitext(pdf_filename)[0]
     specific_output_dir = os.path.join(output_dir_base, pdf_name_without_ext)
@@ -59,15 +70,13 @@ def process_pdf(pdf_path, output_dir_base="output/extracted_images"):
         image_list = page.get_images(full=True)
 
         if image_list:
-            # This print statement is for verbosity, can be removed if desired
-            # print(f"[+] Found {len(image_list)} images on page {page_num + 1}")
             for img_index, img in enumerate(image_list):
                 xref = img[0]
                 base_image = doc.extract_image(xref)
                 image_bytes = base_image["image"]
                 image_ext = base_image["ext"]
 
-                ocr_results = extract_text_from_image(image_bytes)
+                ocr_results = extract_text_from_image(image_bytes, reader)
 
                 if ocr_results:
                     image_count += 1
@@ -79,7 +88,7 @@ def process_pdf(pdf_path, output_dir_base="output/extracted_images"):
                         serializable_results.append((serializable_bbox, text, serializable_conf))
                     
                     ocr_data_json = json.dumps(serializable_results)
-                    full_text = ' '.join([text for bbox, text, conf in ocr_results])
+                    full_text = ' '.join([text for _, text, _ in ocr_results])
                     image_filename = f"image_{page_num + 1}_{img_index + 1}.{image_ext}"
                     image_save_path = os.path.join(specific_output_dir, image_filename)
 
@@ -93,16 +102,20 @@ def process_pdf(pdf_path, output_dir_base="output/extracted_images"):
                         "extracted_text": full_text,
                         "ocr_data": ocr_data_json
                     })
-
-    # This print statement is for verbosity, can be removed if desired
-    # print(f"[*] Extracted text from {image_count} images in {pdf_path}")
     return extracted_data
+
+# ==============================================================================
+# --- Video Processing ---
+# ==============================================================================
 
 def process_video(video_path):
     """
     Extracts audio from a video, performs timestamped speech-to-text,
     and returns a list of dictionaries with the word, start, and end times.
     """
+    ### Step 5: Load the Whisper model using the cached function inside the processor
+    model = load_whisper_model()
+
     print(f"--- Processing video: {video_path} ---")
     audio_path = None
     extracted_data = []
@@ -117,11 +130,8 @@ def process_video(video_path):
         video.close()
 
         print(f"[+] Extracted audio to {audio_path}")
-        print("[*] Starting transcription... (This may take a long time)")
-
-        model = whisper.load_model("base", device="cpu")
+        print("[*] Starting transcription...")
         
-        # Using fp16=False is more stable on CPU
         result = whisper.transcribe(model, audio_path, fp16=False)
         
         for segment in result['segments']:
@@ -133,7 +143,7 @@ def process_video(video_path):
                     'end_time': word['end']
                 })
         
-        print(f"[*] Successfully transcribed {len(extracted_data)} words from {video_path}")
+        print(f"[*] Successfully transcribed {len(extracted_data)} words.")
         
     except Exception as e:
         print(f"Error processing video {video_path}: {e}")
@@ -143,4 +153,3 @@ def process_video(video_path):
             os.remove(audio_path)
             
     return extracted_data
-
